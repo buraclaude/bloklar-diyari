@@ -53,7 +53,7 @@ input[type=range]{width:100%;accent-color:var(--gold)}
 #brk i{display:block;height:100%;background:var(--gold);width:0}
 #dmg{position:absolute;inset:0;box-shadow:inset 0 0 120px 40px #c00;opacity:0;transition:opacity .25s}
 #wat{position:absolute;inset:0;background:#1d4fbf55;display:none}
-#lockBadge{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#b3261ecc;color:#fff;padding:6px 12px;font:700 15px "Pixelify Sans";display:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
+#lockBadge{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#b3261ecc;color:#fff;padding:8px 14px;font:700 15px "Pixelify Sans";display:none;pointer-events:auto;cursor:pointer;width:auto;margin:0;min-height:40px;border:2px solid #fff8;box-shadow:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
 #msg{position:absolute;left:12px;bottom:110px;font:16px "Pixelify Sans";text-shadow:2px 2px 0 #000;display:flex;flex-direction:column;gap:2px}
 #inv .card{max-width:860px}
 #invgrid{display:grid;grid-template-columns:repeat(9,minmax(0,48px));gap:3px;justify-content:center}
@@ -118,7 +118,7 @@ body.touch #cross{width:18px;height:18px}
   <div id="dmg"></div>
   <div id="wat"></div>
   <div id="msg"></div>
-  <div id="lockBadge">Fare kilitli değil · kilitlemek için ekrana tıkla</div>
+  <button id="lockBadge" type="button">Fare kilitli değil · kilitlemek için buraya tıkla</button>
   <div id="tip"></div>
   <div id="bottom">
     <div id="bars"><canvas id="hearts" width="90" height="9"></canvas><canvas id="food" width="90" height="9"></canvas></div>
@@ -797,16 +797,22 @@ function enableFree(){if(freeLook||mode!=='mouse')return;freeLook=true;paused=fa
 // request pointer lock (raw mouse first, then normal), like the real game's mouse capture
 function reqLock(){const fn=canvas.requestPointerLock||canvas.webkitRequestPointerLock||canvas.mozRequestPointerLock;
   if(!fn){lockFail='nosupport';return Promise.reject(new Error('nosupport'))}
-  const plain=()=>{try{const r=fn.call(canvas);return r&&r.then?r:Promise.resolve()}catch(e){return Promise.reject(e)}};
-  try{const r=fn.call(canvas,{unadjustedMovement:true});if(r&&r.then)return r.catch(plain);return Promise.resolve()}catch(e){return plain()}}
+  lockTries++;try{const r=fn.call(canvas);if(r&&r.then)return r.catch(e=>{lockFail='denied';lockErr=(e&&e.name)||'';throw e});return Promise.resolve()}catch(e){lockFail='denied';lockErr=(e&&e.name)||'';return Promise.reject(e)}}
+let lockTries=0,lockErr='',lockEvtErr=0;
+function lockFromGesture(){const el=document.documentElement,inFs=document.fullscreenElement||document.webkitFullscreenElement,f=el.requestFullscreen||el.webkitRequestFullscreen;
+  reqLock().then(()=>{}).catch(()=>{});
+  if(!inFs&&f){try{const r=f.call(el);r&&r.catch&&r.catch(()=>{})}catch(e){}}
+  setTimeout(()=>{if(document.pointerLockElement!==canvas){enableFree();lockStatus();badgeText()}},700)}
+function badgeText(){const b=$('lockBadge');if(!b)return;const why=lockFail==='nosupport'?'Safari fare kilidini desteklemiyor':lockEvtErr||lockFail==='denied'?'Safari kilidi reddetti'+(lockErr?' ('+lockErr+')':''):'';
+  b.textContent='Fare kilitli değil'+(why?' · '+why:'')+' · tekrar denemek için buraya tıkla'}
+$('lockBadge').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();lockFromGesture()});
+$('lockBadge').addEventListener('mousedown',e=>e.stopPropagation());
 function tryRelock(){if(mode!=='mouse'||document.pointerLockElement===canvas)return;reqLock().catch(()=>{})}
 function lockStatus(){const el=$('lockStat');if(!el)return;
   if(mode==='touch'){el.textContent='Dokunmatik kontroller açık.';return}
   if(document.pointerLockElement===canvas||!freeLook){el.textContent='Fare kilidi açık: fareyi oynatınca kamera Minecraft\'taki gibi sınırsız döner.';return}
   el.textContent=(lockFail==='nosupport'?'Bu tarayıcı fare kilidini desteklemiyor.':'Bu pencere fare kilidine izin vermiyor.')+' Bu yüzden imleç ekranın kenarında durur. Minecraft\'taki gibi sınırsız dönüş için: "Fareyi kilitle" butonuna bas. Olmazsa oyunu Claude uygulaması yerine Safari ya da Chrome\'da açıp "Tam ekran"a bas, ya da bilgisayarda oyna.'}
-document.querySelectorAll('.bFull').forEach(b=>b.onclick=()=>{const el=document.documentElement,f=el.requestFullscreen||el.webkitRequestFullscreen;
-  try{const r=f&&f.call(el);r&&r.catch&&r.catch(()=>msg('Tam ekran bu pencerede açılamadı.'))}catch(e){}
-  if(state==='play'){paused=false;$('pause').classList.remove('on');setTimeout(()=>{tryRelock();if(freeLook)canvas.style.cursor=freeCursor()},150)}});
+document.querySelectorAll('.bFull').forEach(b=>b.onclick=()=>{if(state==='play'){paused=false;$('pause').classList.remove('on');lockFromGesture()}else{const el=document.documentElement,f=el.requestFullscreen||el.webkitRequestFullscreen;try{const r=f&&f.call(el);r&&r.catch&&r.catch(()=>msg('Tam ekran açılamadı.'))}catch(e){}}});
 function lockPointer(){if(mode!=='mouse'||state!=='play')return;if(freeLook){canvas.style.cursor=freeCursor();return}
   reqLock().catch(()=>{if(!lockFail)lockFail='denied';enableFree()});
   clearTimeout(lockT);lockT=setTimeout(()=>{if(document.pointerLockElement!==canvas&&state==='play'&&!paused&&!$('inv').classList.contains('on')&&player.alive)enableFree()},600)}
@@ -820,7 +826,9 @@ addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&mode==='touch'&&(
 document.addEventListener('pointerlockchange',()=>{const locked=document.pointerLockElement===canvas;
   if(!locked&&mode==='mouse'&&state==='play'&&player.alive&&!$('inv').classList.contains('on')&&!freeLook){paused=true;$('pause').classList.add('on')}lockStatus();
   if(locked){paused=false;freeLook=false;canvas.style.cursor='';$('pause').classList.remove('on')}});
-document.addEventListener('pointerlockerror',()=>enableFree());
+const fsRetry=()=>{if((document.fullscreenElement||document.webkitFullscreenElement)&&state==='play'&&mode==='mouse'&&document.pointerLockElement!==canvas)setTimeout(()=>reqLock().catch(()=>{}),60)};
+document.addEventListener('fullscreenchange',fsRetry);document.addEventListener('webkitfullscreenchange',fsRetry);
+document.addEventListener('pointerlockerror',()=>{lockEvtErr++;lockFail=lockFail||'denied';enableFree();badgeText()});
 canvas.addEventListener('mousedown',e=>{if(mode!=='mouse'||state!=='play'||!player.alive||paused)return;if(document.pointerLockElement!==canvas&&!freeLook){lockPointer();return}if(freeLook)tryRelock();
   const drag=freeLook&&lookMode==='drag'&&document.pointerLockElement!==canvas;
   if(e.button===1)e.preventDefault();
@@ -983,7 +991,7 @@ function update(dt){
   else{breakP=0;breakKey='';$('brk').style.display='none';crackM.visible=false}
   if(mouseR&&!uiOpen){useT-=dt;if(useT<=0){useItem();useT=.25}}
   updateMobs(dt);updateDrops(dt);
-  {const show=mode==='mouse'&&document.pointerLockElement!==canvas&&player.alive&&!uiOpen;const lb=$('lockBadge');if(lb.style.display!==(show?'block':'none'))lb.style.display=show?'block':'none'}
+  {const show=mode==='mouse'&&document.pointerLockElement!==canvas&&player.alive&&!uiOpen;const lb=$('lockBadge');if(lb.style.display!==(show?'block':'none')){lb.style.display=show?'block':'none';if(show)badgeText()}}
   if(tipT>0){tipT-=dt;if(tipT<=0)$('tip').style.opacity=0}
   drawBars();
   saveT+=dt;if(saveT>30){saveT=0;save()}
