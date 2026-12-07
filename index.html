@@ -53,6 +53,7 @@ input[type=range]{width:100%;accent-color:var(--gold)}
 #brk i{display:block;height:100%;background:var(--gold);width:0}
 #dmg{position:absolute;inset:0;box-shadow:inset 0 0 120px 40px #c00;opacity:0;transition:opacity .25s}
 #wat{position:absolute;inset:0;background:#1d4fbf55;display:none}
+#lockBadge{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#b3261ecc;color:#fff;padding:6px 12px;font:700 15px "Pixelify Sans";display:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
 #msg{position:absolute;left:12px;bottom:110px;font:16px "Pixelify Sans";text-shadow:2px 2px 0 #000;display:flex;flex-direction:column;gap:2px}
 #inv .card{max-width:860px}
 #invgrid{display:grid;grid-template-columns:repeat(9,minmax(0,48px));gap:3px;justify-content:center}
@@ -117,6 +118,7 @@ body.touch #cross{width:18px;height:18px}
   <div id="dmg"></div>
   <div id="wat"></div>
   <div id="msg"></div>
+  <div id="lockBadge">Fare kilitli değil · kilitlemek için ekrana tıkla</div>
   <div id="tip"></div>
   <div id="bottom">
     <div id="bars"><canvas id="hearts" width="90" height="9"></canvas><canvas id="food" width="90" height="9"></canvas></div>
@@ -826,8 +828,12 @@ canvas.addEventListener('mousedown',e=>{if(mode!=='mouse'||state!=='play'||!play
   if(e.button===2){if(drag)rDrag={x:e.clientX,y:e.clientY,moved:false,t:performance.now(),hold:0};else{mouseR=true;useItem();useT=.25}}});
 addEventListener('mouseup',e=>{if(e.button===0)mouseL=false;if(e.button===2){mouseR=false;if(rDrag){if(!rDrag.moved&&!rDrag.hold&&state==='play'&&!paused&&player.alive)useItem();rDrag=null}}});
 canvas.addEventListener('auxclick',e=>e.preventDefault());
+canvas.addEventListener('click',()=>{if(mode==='mouse'&&state==='play'&&!paused&&document.pointerLockElement!==canvas)tryRelock()});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
-addEventListener('mousemove',e=>{mouseXY=[e.clientX,e.clientY];if(mode!=='mouse'||state!=='play'||paused||!player.alive||$('inv').classList.contains('on'))return;const locked=document.pointerLockElement===canvas;if(!locked&&!freeLook)return;
+let mmSeen=false;
+addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||mmSeen||document.pointerLockElement!==canvas)return;if(mode!=='mouse'||state!=='play'||paused||!player.alive||$('inv').classList.contains('on'))return;
+  const k=SENS*.00025;player.yaw-=(e.movementX||0)*k;player.pitch=Math.max(-1.57,Math.min(1.57,player.pitch-(e.movementY||0)*k))});
+addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas&&(e.movementX||e.movementY))mmSeen=true;mouseXY=[e.clientX,e.clientY];if(mode!=='mouse'||state!=='play'||paused||!player.alive||$('inv').classList.contains('on'))return;const locked=document.pointerLockElement===canvas;if(!locked&&!freeLook)return;
   if(!locked&&lookMode==='drag'){if(!(e.buttons&6))return;if(rDrag&&!rDrag.moved){if(Math.hypot(e.clientX-rDrag.x,e.clientY-rDrag.y)<6)return;rDrag.moved=true}}
   const k=SENS*.00025;player.yaw-=e.movementX*k;player.pitch=Math.max(-1.57,Math.min(1.57,player.pitch-e.movementY*k))});
 addEventListener('wheel',e=>{if(state!=='play'||$('inv').classList.contains('on'))return;player.sel=(player.sel+(e.deltaY>0?1:8))%9;drawHotbar()},{passive:true});
@@ -977,11 +983,12 @@ function update(dt){
   else{breakP=0;breakKey='';$('brk').style.display='none';crackM.visible=false}
   if(mouseR&&!uiOpen){useT-=dt;if(useT<=0){useItem();useT=.25}}
   updateMobs(dt);updateDrops(dt);
+  {const show=mode==='mouse'&&document.pointerLockElement!==canvas&&player.alive&&!uiOpen;const lb=$('lockBadge');if(lb.style.display!==(show?'block':'none'))lb.style.display=show?'block':'none'}
   if(tipT>0){tipT-=dt;if(tipT<=0)$('tip').style.opacity=0}
   drawBars();
   saveT+=dt;if(saveT>30){saveT=0;save()}
   if($('debug').style.display==='block'){const c=column(Math.floor(player.p.x),Math.floor(player.p.z));
-    $('debug').textContent=`Bloklar Diyarı  ${fps} fps\nKonum: ${player.p.x.toFixed(1)} / ${player.p.y.toFixed(1)} / ${player.p.z.toFixed(1)}\nBiyom: ${BIO[c.bi]}  Yön: ${((-player.yaw*180/Math.PI)%360+360)%360|0}°\nParça: ${Math.floor(player.p.x)>>4}, ${Math.floor(player.p.z)>>4}  yüklü: ${chunks.size}\nSaat: ${String(Math.floor((tod*24+6)%24)).padStart(2,'0')}:00  ışık ${daylight.toFixed(2)}\nCanlılar: ${mobs.length}  yerdeki eşya: ${drops.length}\nTohum: ${SEED}\nHedef: ${target?B[target.id].name:mobTarget?mobTarget.d.name+' ('+Math.max(0,mobTarget.hp)+'/'+mobTarget.d.hp+')':'—'}`}}
+    $('debug').textContent=`Bloklar Diyarı  ${fps} fps\nKonum: ${player.p.x.toFixed(1)} / ${player.p.y.toFixed(1)} / ${player.p.z.toFixed(1)}\nFare kilidi: ${document.pointerLockElement===canvas?'açık':'kapalı'}\nBiyom: ${BIO[c.bi]}  Yön: ${((-player.yaw*180/Math.PI)%360+360)%360|0}°\nParça: ${Math.floor(player.p.x)>>4}, ${Math.floor(player.p.z)>>4}  yüklü: ${chunks.size}\nSaat: ${String(Math.floor((tod*24+6)%24)).padStart(2,'0')}:00  ışık ${daylight.toFixed(2)}\nCanlılar: ${mobs.length}  yerdeki eşya: ${drops.length}\nTohum: ${SEED}\nHedef: ${target?B[target.id].name:mobTarget?mobTarget.d.name+' ('+Math.max(0,mobTarget.hp)+'/'+mobTarget.d.hp+')':'—'}`}}
 
 // ---------- Save / load ----------
 const SK='bloklar-diyari-v1';
