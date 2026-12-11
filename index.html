@@ -789,6 +789,12 @@ $('bClose').onclick=closeInv;
 // ---------- Input ----------
 const keys={};let lastW=0,sprint=false,mouseL=false,mouseR=false,state='title',paused=false;
 let freeLook=false,mode='mouse',lockT=0;
+const PITCH=Math.PI/2-1e-3,TAU=Math.PI*2;
+function look(dx,dy,k){if(!isFinite(dx)||!isFinite(dy))return;
+  // some browsers send one huge bogus delta when the pointer gets locked: drop it instead of jumping
+  if(Math.abs(dx)>400||Math.abs(dy)>400)return;
+  player.yaw-=dx*k;player.yaw-=Math.floor((player.yaw+Math.PI)/TAU)*TAU;
+  player.pitch=Math.max(-PITCH,Math.min(PITCH,player.pitch-dy*k))}
 let freeMsg=false,mouseXY=null;
 let lookMode='move',rDrag=null,lockFail='';try{lookMode=localStorage.getItem('bd-look2')||'move'}catch(e){}
 const freeCursor=()=>lookMode==='drag'?'crosshair':'none';
@@ -840,10 +846,10 @@ canvas.addEventListener('click',()=>{if(mode==='mouse'&&state==='play'&&!paused&
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 let mmSeen=false;
 addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||mmSeen||document.pointerLockElement!==canvas)return;if(mode!=='mouse'||state!=='play'||paused||!player.alive||$('inv').classList.contains('on'))return;
-  const k=SENS*.00025;player.yaw-=(e.movementX||0)*k;player.pitch=Math.max(-1.57,Math.min(1.57,player.pitch-(e.movementY||0)*k))});
-addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas&&(e.movementX||e.movementY))mmSeen=true;mouseXY=[e.clientX,e.clientY];if(mode!=='mouse'||state!=='play'||paused||!player.alive||$('inv').classList.contains('on'))return;const locked=document.pointerLockElement===canvas;if(!locked&&!freeLook)return;
-  if(!locked&&lookMode==='drag'){if(!(e.buttons&6))return;if(rDrag&&!rDrag.moved){if(Math.hypot(e.clientX-rDrag.x,e.clientY-rDrag.y)<6)return;rDrag.moved=true}}
-  const k=SENS*.00025;player.yaw-=e.movementX*k;player.pitch=Math.max(-1.57,Math.min(1.57,player.pitch-e.movementY*k))});
+  look(e.movementX||0,e.movementY||0,SENS*.00025)});
+addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas&&(e.movementX||e.movementY))mmSeen=true;mouseXY=[e.clientX,e.clientY];if(mode!=='mouse'||state!=='play'||paused||!player.alive||$('inv').classList.contains('on'))return;const locked=document.pointerLockElement===canvas;
+  if(!locked&&freeLook&&lookMode==='drag'){if(!(e.buttons&6))return;if(rDrag&&!rDrag.moved){if(Math.hypot(e.clientX-rDrag.x,e.clientY-rDrag.y)<6)return;rDrag.moved=true}}
+  look(e.movementX||0,e.movementY||0,SENS*.00025)});
 addEventListener('wheel',e=>{if(state!=='play'||$('inv').classList.contains('on'))return;player.sel=(player.sel+(e.deltaY>0?1:8))%9;drawHotbar()},{passive:true});
 addEventListener('keydown',e=>{if(state!=='play')return;const k=e.code;
   if(k==='KeyE'){e.preventDefault();if($('inv').classList.contains('on'))closeInv();else if(player.alive&&!paused)openInv('el');return}
@@ -886,7 +892,7 @@ $('hotbar').addEventListener('pointerdown',e=>{const el=e.target.closest('.slot'
    L.timer=setTimeout(()=>{if(!L.moved&&player.alive&&!paused){L.brk=true;mouseL=true;attack()}},320)});
  canvas.addEventListener('pointermove',e=>{const L=looks.get(e.pointerId);if(!L)return;const dx=e.clientX-L.x,dy=e.clientY-L.y;L.x=e.clientX;L.y=e.clientY;
    if(Math.hypot(e.clientX-L.sx,e.clientY-L.sy)>12){L.moved=true;clearTimeout(L.timer)}
-   if(!paused&&!$('inv').classList.contains('on')){const k=SENS*.0006;player.yaw-=dx*k;player.pitch=Math.max(-1.57,Math.min(1.57,player.pitch-dy*k))}});
+   if(!paused&&!$('inv').classList.contains('on'))look(dx,dy,SENS*.0006)});
  const end=e=>{const L=looks.get(e.pointerId);if(!L)return;looks.delete(e.pointerId);clearTimeout(L.timer);
    if(L.brk)mouseL=false;else if(!L.moved&&performance.now()-L.t<320&&e.type==='pointerup'&&player.alive&&!paused){pick();if(mobTarget)attack();else useItem()}};
  canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel',end);}
@@ -948,12 +954,13 @@ function survival(dt){player.iframes-=dt;player.eatCd-=dt;
 // ---------- Update ----------
 let saveT=0,fps=0,fpsN=0,fpsT=0;
 function update(dt){
-  const ch=getChunk(Math.floor(player.p.x)>>4,Math.floor(player.p.z)>>4);if(!ch||!ch.meshed)return;
+  const ch=getChunk(Math.floor(player.p.x)>>4,Math.floor(player.p.z)>>4);
+  if(!ch||!ch.meshed){camera.position.copy(eyePos());camera.rotation.set(player.pitch,player.yaw,0);return}
   const uiOpen=$('inv').classList.contains('on');
   let fwd=uiOpen||!player.alive?0:(keys.KeyW?1:0)-(keys.KeyS?1:0),str=uiOpen||!player.alive?0:(keys.KeyD?1:0)-(keys.KeyA?1:0);
   if(mode==='touch'&&!uiOpen&&player.alive&&(touchMv.x||touchMv.y)){fwd=-touchMv.y;str=touchMv.x;if(sprintT&&fwd>.3)sprint=true}
   if(!uiOpen&&player.alive){let tl=(keys.ArrowLeft?1:0)-(keys.ArrowRight?1:0),tu=(keys.ArrowUp?1:0)-(keys.ArrowDown?1:0);
-    player.yaw+=tl*2.4*dt;player.pitch=Math.max(-1.57,Math.min(1.57,player.pitch+tu*1.8*dt))}
+    if(tl||tu)look(-tl*2.4*dt,-tu*1.8*dt,1)}
   const sneak=!uiOpen&&(keys.ShiftLeft||keys.ShiftRight);if(keys.ControlLeft&&fwd>0)sprint=true;if(fwd<=.3||sneak||player.food<=6){sprint=false;if(sprintT&&player.food<=6){sprintT=false;$('tSprint').classList.remove('act')}}
   const wet=inWater(player.p.x,player.p.y+.4,player.p.z);
   let speed=sneak?1.31:sprint?5.61:4.32;if(wet)speed*=.45;
